@@ -5,8 +5,17 @@ from ..extensions import db
 from ..models import Book, BorrowRequest, BorrowRecord
 from ..utils import fail, in_demo, get_mode, auth_required, log
 bp = Blueprint('books', __name__, url_prefix='/api/books')
-CATS = ['Engineering', 'Medical', 'Science', 'Mathematics', 'Competitive Exams', 'Literature', 'School Books', 'Other']
-SPEC = {'title': ('title', 200, 2), 'author': ('author', 150, 2), 'isbn': ('isbn', 20, 0), 'cat': ('category', 40, 1), 'desc': ('description', 2000, 0), 'cond': ('book_condition', 20, 1), 'loc': ('location', 100, 1), 'type': ('book_type', 10, 1)}
+CATS = ['Engineering', 'Medical', 'Science', 'Mathematics', 'Competitive Exams', 'Literature', 'School Books', 'History', 'Other']
+SPEC = {
+    'title': ('title', 200, 2),
+    'author': ('author', 150, 2),
+    'isbn': ('isbn', 20, 0),
+    'cat': ('category', 40, 1),
+    'desc': ('description', 2000, 0),
+    'cond': ('book_condition', 20, 1),
+    'type': ('book_type', 10, 1),
+    'loc': ('location', 100, 2)
+}
 def parse(d, partial=False):
     v, e = {}, {}
     for k, (col, mx, mn) in SPEC.items():

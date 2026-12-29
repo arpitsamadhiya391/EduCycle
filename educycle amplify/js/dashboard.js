@@ -1,14 +1,328 @@
-PAGES.dashboard=()=>{if(!requireLogin())return;const u=me(),bs=D('books'),rs=D('reqs'),mine=bs.filter(b=>b.owner===u.name),act=rs.filter(r=>r.status==='active'),bor=act.filter(r=>r.from===u.name),lent=act.filter(r=>r.to===u.name),pend=rs.filter(r=>r.to===u.name&&r.status==='pending'),don=rs.filter(r=>r.kind==='donate'&&(r.to===u.name||r.from===u.name)),up=[...bor,...lent].sort((a,b)=>a.due-b.due),viewed=DB.get('viewed',[]).map(i=>bs.find(b=>b.id===i)).filter(Boolean);
- const t=r=>bs.find(b=>b.id===r.bookId)?.title||'Removed book',li=a=>a.length?`<ul>${a.join('')}</ul>`:'',mini=b=>`<a class="mini" href="book-details.html?id=${b.id}">${cover(b)}<span>${esc(b.title)}</span></a>`;
- const box=(h,a,e)=>`<section class="card box"><h3>${h}</h3>${a.length?`<ul>${a.map(x=>`<li>${x}</li>`).join('')}</ul>`:`<p class="muted">${e}</p>`}</section>`;
- $('#app').innerHTML=`<div class="wrap sec"><h1>Welcome back, ${esc(u.name.split(' ')[0])}</h1><p class="muted">Here is what is happening with your books.</p><div class="stats">${[[mine.length,'Books listed'],[pend.length,'Pending requests'],[act.length,'Active borrowings'],[don.length,'Donation activity']].map(s=>`<div class="card"><strong>${s[0]}</strong>${s[1]}</div>`).join('')}</div><div class="boxes">
- ${box('My listed books',mine.map(mini),'You have not listed any books. <a href="lend-book.html">List one</a>.')}
- ${box('Pending requests',pend.map(r=>`${esc(r.from)} wants <b>${esc(t(r))}</b>`),'No requests waiting for you.')}
- ${box('Borrowed books',bor.map(r=>`<b>${esc(t(r))}</b> from ${esc(r.to)}`),'You are not borrowing anything.')}
- ${box('Books I have lent',lent.map(r=>`<b>${esc(t(r))}</b> to ${esc(r.from)}`),'Nothing lent out right now.')}
- ${box('Upcoming return dates',up.map(r=>`<b>${esc(t(r))}</b> due ${fmt(r.due)}`),'No returns due.')}
- ${box('Donation activity',don.map(r=>`<b>${esc(t(r))}</b> · ${r.status}`),'No donations yet. <a href="donate.html">Donate a book</a>.')}
- ${box('Recently viewed',viewed.map(mini),'Books you open will appear here.')}</div></div>`};
+PAGES.dashboard = async () => {
+    if (!requireLogin()) return;
+
+    const u = me();
+
+    $('#app').innerHTML = `
+        <div class="wrap sec">
+            <h1>Welcome back, ${esc(u.name)}</h1>
+            <p class="muted">Loading your EduCycle dashboard...</p>
+        </div>
+    `;
+
+    try {
+        const [
+            summary,
+            catalogue,
+            borrowRequests,
+            sentDonations,
+            receivedDonations
+        ] = await Promise.all([
+            API.get('/dashboard'),
+            API.get('/books?per_page=50'),
+            API.get('/borrow/requests?box=incoming'),
+            API.get('/donations/requests'),
+            API.get('/donations/requests?box=incoming')
+        ]);
+
+        const books = catalogue.items || [];
+
+        // My listed books: only the current user's listings.
+        const mine = books.filter(b =>
+    Number(b.ownerId) === Number(u.id)
+);
+
+        const pendingBorrow = (borrowRequests.items || [])
+            .filter(r => r.status === 'pending');
+
+        const pendingDonation = (receivedDonations.items || [])
+            .filter(r => r.status === 'pending');
+
+        const borrowed = summary.active_borrowings || [];
+        const lentBooks = summary.lent || [];
+        const upcoming = summary.upcoming_returns || [];
+
+        // Recently viewed IDs are currently saved in this browser.
+        // The book information itself is taken from the Flask catalogue.
+        const viewedIds = DB.get('viewed', []);
+        const recentlyViewed = viewedIds
+            .map(id => books.find(b => Number(b.id) === Number(id)))
+            .filter(Boolean);
+
+        // Combine incoming and outgoing donation requests.
+        const donationActivity = [
+            ...(receivedDonations.items || []).map(r => ({
+                ...r,
+                direction: 'Incoming'
+            })),
+            ...(sentDonations.items || []).map(r => ({
+                ...r,
+                direction: 'Sent'
+            }))
+        ].sort((a, b) =>
+            new Date(b.date || 0) - new Date(a.date || 0)
+        );
+
+        const bookLink = b => `
+            <a href="book-details.html?id=${b.id}">
+                <b>${esc(b.title)}</b>
+            </a>
+            <span class="muted"> — ${esc(b.author)}</span>
+        `;
+
+        const box = (title, items, emptyMessage) => `
+            <section class="card box">
+                <h3>${title}</h3>
+                ${
+                    items.length
+                        ? `<ul>${items.map(item => `<li>${item}</li>`).join('')}</ul>`
+                        : `<p class="muted">${emptyMessage}</p>`
+                }
+            </section>
+        `;
+
+        $('#app').innerHTML = `
+            <div class="wrap sec">
+                <h1>Welcome back, ${esc(u.name)}</h1>
+                <p class="muted">
+                    Here is what is happening with your books.
+                </p>
+
+                <div class="stats">
+                    <div class="card">
+                        <strong>${Number(summary.books_listed || 0)}</strong>
+                        Books listed
+                    </div>
+                    <div class="card">
+                        <strong>${pendingBorrow.length + pendingDonation.length}</strong>
+                        Pending requests
+                    </div>
+                    <div class="card">
+                        <strong>${borrowed.length}</strong>
+                        Active borrowings
+                    </div>
+                    <div class="card">
+                        <strong>${Number(summary.donations_given || 0) +
+                            Number(summary.donations_received || 0)}</strong>
+                        Donation activity
+                    </div>
+                </div>
+
+                <div class="boxes">
+
+                    ${box(
+                        'My Listed Books',
+                        mine.map(b => `
+                            ${bookLink(b)}
+                            <p class="muted">
+                                ${esc(b.type)} · ${esc(b.status)}
+                            </p>
+                        `),
+                        'You have not listed any books yet. <a href="lend-book.html">List a book</a>.'
+                    )}
+
+                    ${box(
+                        'Pending Borrow Requests',
+                        pendingBorrow.map(r => `
+                            <b>${esc(r.from)}</b> wants
+                            ${esc(r.title)}
+                            <p>Duration: ${Number(r.days)} days</p>
+                            <button class="btn sm"
+                                data-accept="${r.id}">
+                                Accept
+                            </button>
+                            <button class="btn sm ghost"
+                                data-reject="${r.id}">
+                                Reject
+                            </button>
+                        `),
+                        'No borrowing requests waiting for you.'
+                    )}
+
+                    ${box(
+                        'Borrowed Books',
+                        borrowed.map(r => `
+                            ${bookLink(r)}
+                            <p class="muted">Due: ${fmt(r.due)}</p>
+                        `),
+                        'You are not borrowing any books.'
+                    )}
+
+                    ${box(
+                        'Books I Have Lent',
+                        lentBooks.map(r => `
+                            ${bookLink(r)}
+                            <p class="muted">Due: ${fmt(r.due)}</p>
+                            <button class="btn sm"
+                                data-return="${r.id}">
+                                Confirm return
+                            </button>
+                        `),
+                        'You have not lent any books currently.'
+                    )}
+
+                    ${box(
+                        'Upcoming Return Dates',
+                        upcoming.map(r => `
+                            ${bookLink(r)}
+                            <p class="muted">
+                                Due: ${fmt(r.due)}
+                            </p>
+                        `),
+                        'No upcoming returns.'
+                    )}
+
+                    ${box(
+                        'Donation Activity',
+                        donationActivity.map(r => `
+                            <b>${r.direction === 'Incoming'
+                                ? 'Incoming request'
+                                : 'Request sent'}</b>
+                            — ${esc(r.title)}
+                            <p class="muted">
+                                ${r.direction === 'Incoming'
+                                    ? `Requested by ${esc(r.from)}`
+                                    : 'Your donation request'}
+                                · Status: ${esc(r.status)}
+                            </p>
+
+                            ${
+                                r.direction === 'Incoming' &&
+                                r.status === 'pending'
+                                    ? `
+                                        <button class="btn sm"
+                                            data-donation-action="accept"
+                                            data-id="${r.id}">
+                                            Accept
+                                        </button>
+                                        <button class="btn sm ghost"
+                                            data-donation-action="reject"
+                                            data-id="${r.id}">
+                                            Reject
+                                        </button>
+                                    `
+                                    : r.direction === 'Incoming' &&
+                                      r.status === 'accepted'
+                                        ? `
+                                            <button class="btn sm"
+                                                data-donation-action="complete"
+                                                data-id="${r.id}">
+                                                Mark completed
+                                            </button>
+                                        `
+                                        : ''
+                            }
+                        `),
+                        'No donation requests or activity yet. <a href="donate.html">Donate a book</a>.'
+                    )}
+
+                    ${box(
+                        'Recently Viewed',
+                        recentlyViewed.map(b => bookLink(b)),
+                        'Books you open will appear here.'
+                    )}
+
+                </div>
+            </div>
+        `;
+
+        // Borrow request actions.
+        document.querySelectorAll('[data-accept]').forEach(btn => {
+            btn.onclick = async () => {
+                btn.disabled = true;
+                try {
+                    await API.post(
+                        `/borrow/requests/${btn.dataset.accept}/accept`,
+                        {}
+                    );
+                    toast('Borrow request accepted');
+                    await PAGES.dashboard();
+                } catch (error) {
+                    toast(error.message || 'Request failed', 'err');
+                    btn.disabled = false;
+                }
+            };
+        });
+
+        document.querySelectorAll('[data-reject]').forEach(btn => {
+            btn.onclick = async () => {
+                btn.disabled = true;
+                try {
+                    await API.post(
+                        `/borrow/requests/${btn.dataset.reject}/reject`,
+                        {}
+                    );
+                    toast('Borrow request rejected');
+                    await PAGES.dashboard();
+                } catch (error) {
+                    toast(error.message || 'Request failed', 'err');
+                    btn.disabled = false;
+                }
+            };
+        });
+
+        // Lender confirms that a borrowed book has been returned.
+        document.querySelectorAll('[data-return]').forEach(btn => {
+            btn.onclick = async () => {
+                btn.disabled = true;
+                try {
+                    await API.post(
+                        `/borrow/records/${btn.dataset.return}/return`,
+                        {}
+                    );
+                    toast('Return confirmed');
+                    await PAGES.dashboard();
+                } catch (error) {
+                    toast(error.message || 'Return failed', 'err');
+                    btn.disabled = false;
+                }
+            };
+        });
+
+        // Donation request actions.
+        document.querySelectorAll('[data-donation-action]').forEach(btn => {
+            btn.onclick = async () => {
+                const action = btn.dataset.donationAction;
+                const id = btn.dataset.id;
+                btn.disabled = true;
+
+                try {
+                    await API.post(
+                        `/donations/requests/${id}/${action}`,
+                        {}
+                    );
+                    toast(
+                        action === 'complete'
+                            ? 'Donation marked completed'
+                            : `Donation request ${action}ed`
+                    );
+                    await PAGES.dashboard();
+                } catch (error) {
+                    toast(error.message || 'Donation action failed', 'err');
+                    btn.disabled = false;
+                }
+            };
+        });
+
+    } catch (error) {
+        console.error('Dashboard loading failed:', error);
+
+        $('#app').innerHTML = `
+            <div class="wrap sec">
+                <h1>Dashboard</h1>
+                <p class="muted">
+                    Unable to load your dashboard.
+                </p>
+                <button class="btn" onclick="PAGES.dashboard()">
+                    Try again
+                </button>
+            </div>
+        `;
+
+        toast(error.message || 'Dashboard error', 'err');
+    }
+};
+
 PAGES.profile=()=>{if(!requireLogin())return;const u=me(),bs=D('books'),rs=D('reqs'),n=[bs.filter(b=>b.owner===u.name).length,rs.filter(r=>r.from===u.name&&['active','returned'].includes(r.status)).length,rs.filter(r=>r.kind==='donate'&&r.to===u.name&&r.status==='completed').length+bs.filter(b=>b.owner===u.name&&b.type==='Donate').length];
  $('#app').innerHTML=`<div class="wrap sec"><div class="card prof"><div class="avatar">${u.pic?`<img src="${u.pic}" alt="Profile picture">`:esc(u.name.split(' ').map(w=>w[0]).join('').slice(0,2))}</div><div style="flex:1"><h1 style="font-size:1.8rem">${esc(u.name)}</h1><p class="muted"><i class="fa-solid fa-location-dot"></i> ${esc(u.loc||'No location set')} · ${esc(u.type)}</p><p style="margin:.6rem 0">${esc(u.about||'Add a short bio so others know who they are sharing with.')}</p><button class="btn sm" id="ed">Edit profile</button></div></div>
  <div class="stats">${[['Books listed',n[0]],['Books borrowed',n[1]],['Books donated',n[2]]].map(s=>`<div class="card"><strong>${s[1]}</strong>${s[0]}</div>`).join('')}</div></div>`;
