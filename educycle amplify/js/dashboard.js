@@ -38,6 +38,9 @@ PAGES.dashboard = async () => {
         const pendingDonation = (receivedDonations.items || [])
             .filter(r => r.status === 'pending');
 
+        const pendingSentDonation = (sentDonations.items || [])
+            .filter(r => r.status === 'pending');
+
         const borrowed = summary.active_borrowings || [];
         const lentBooks = summary.lent || [];
         const upcoming = summary.upcoming_returns || [];
@@ -94,7 +97,7 @@ PAGES.dashboard = async () => {
                         Books listed
                     </div>
                     <div class="card">
-                        <strong>${pendingBorrow.length + pendingDonation.length}</strong>
+                    <strong>${pendingBorrow.length + pendingDonation.length + pendingSentDonation.length}</strong>
                         Pending requests
                     </div>
                     <div class="card">
@@ -102,8 +105,7 @@ PAGES.dashboard = async () => {
                         Active borrowings
                     </div>
                     <div class="card">
-                        <strong>${Number(summary.donations_given || 0) +
-                            Number(summary.donations_received || 0)}</strong>
+                        <strong>${donationActivity.length}</strong>
                         Donation activity
                     </div>
                 </div>
